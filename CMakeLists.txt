@@ -31,5 +31,6 @@ include_directories(${CMAKE_SOURCE_DIR}/src)
 
 enable_testing()
 
+add_subdirectory(src/common)
 add_subdirectory(src/node)
 add_subdirectory(tests)
