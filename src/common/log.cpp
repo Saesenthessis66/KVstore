@@ -2,9 +2,10 @@
 
 #include <format>
 #include <chrono>
-#ifdef _WIN32
-  #include <process.h>
-#else
+#include <iostream>
+#include <syncstream>
+
+#ifndef _WIN32
   #include <unistd.h>
 #endif
 
@@ -12,13 +13,13 @@
 namespace {
 std::string_view _toFixed(logger::Level level) {
   switch (level) {
-    case logger::Level::DEBUG:
-      return "DEB";
-    case logger::Level::INFO:
+    case logger::Level::Debug:
+      return "DBG";
+    case logger::Level::Info:
       return "INF";
-    case logger::Level::WARN:
+    case logger::Level::Warn:
       return "WAR";
-    case logger::Level::ERROR:
+    case logger::Level::Error:
       return "ERR";
     default:
       return "INF";
@@ -34,9 +35,9 @@ std::string timestamp() {
 const std::string_view pid() {
   static const std::string value = [] {
 #ifdef _WIN32
-    return std::to_string(_getpid());
+    return std::to_string(std::this_thread::get_id());
 #else
-    return std::to_string(getpid());
+    return std::to_string(gettid());
 #endif
   }();
   return value;
@@ -46,21 +47,23 @@ const std::string_view pid() {
 logger::Level logger::parseString(std::string_view s)
 {
   if (s == "debug") {
-    return logger::Level::DEBUG;
+    return logger::Level::Debug;
   }
   if (s == "info") {
-    return logger::Level::INFO;
+    return logger::Level::Info;
   }
   if (s == "warn") {
-    return logger::Level::WARN;
+    return logger::Level::Warn;
   }
   if (s == "error") {
-    return logger::Level::ERROR;
+    return logger::Level::Error;
   }
-  return logger::Level::INFO;
+  return logger::Level::Info;
 }
 
-std::string logger::LogConfig::write(Level level, std::string_view msg)
+std::string logger::LogConfig::writeLogLine(Level level, std::string_view msg)
 {
-  return std::format("{} [PID: {}] {} [NODE_ID: {}] {}",timestamp(), pid(),_toFixed(level), LogConfig::_nodeId, msg);
+  std::string ret =  std::format("{} {}  [NODE_ID: {}] [TID: {}] {}\n",timestamp(), _toFixed(level), logger::LogConfig::_nodeId, pid(), msg);
+  std::osyncstream(std::cerr) << ret;
+  return ret;
 }
