@@ -4,11 +4,7 @@
 #include <chrono>
 #include <iostream>
 #include <syncstream>
-
-#ifndef _WIN32
-  #include <unistd.h>
-#endif
-
+#include <unistd.h>
 
 namespace {
 std::string_view _toFixed(logger::Level level) {
@@ -32,15 +28,9 @@ std::string timestamp() {
   return std::format("{:%Y-%m-%d %H:%M:%S}", local);
 }
 
-const std::string_view pid() {
-  static const std::string value = [] {
-#ifdef _WIN32
-    return std::to_string(std::this_thread::get_id());
-#else
-    return std::to_string(gettid());
-#endif
-  }();
-  return value;
+std::string_view tid() {
+  thread_local const std::string id = std::to_string(gettid());
+  return id;
 }
 } // namespace
 
@@ -58,12 +48,11 @@ logger::Level logger::parseString(std::string_view s)
   if (s == "error") {
     return logger::Level::Error;
   }
+  LOG_WARN("Unknown log level input. Setting up INFO level.");
   return logger::Level::Info;
 }
 
-std::string logger::LogConfig::writeLogLine(Level level, std::string_view msg)
+void logger::LogConfig::writeLogLine(Level level, std::string_view msg)
 {
-  std::string ret =  std::format("{} {}  [NODE_ID: {}] [TID: {}] {}\n",timestamp(), _toFixed(level), logger::LogConfig::_nodeId, pid(), msg);
-  std::osyncstream(std::cerr) << ret;
-  return ret;
+  std::osyncstream(std::cerr) << std::format("{} {} [NODE_ID: {}] [TID: {}] {}\n",timestamp(), _toFixed(level), logger::LogConfig::_nodeId, tid(), msg);
 }

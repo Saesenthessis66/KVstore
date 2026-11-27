@@ -21,7 +21,7 @@ class LogConfig {
   static void setLevel(Level level) { _level = level; }
   static Level level() { return _level; }
   static void setNodeID(std::string_view nodeId) { _nodeId = nodeId; }
-  static std::string writeLogLine(Level level, std::string_view msg);
+  static void writeLogLine(Level level, std::string_view msg);
  private:
   LogConfig() = default;
   inline static Level _level = Level::Info;
