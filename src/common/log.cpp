@@ -9,13 +9,13 @@
 namespace {
 std::string_view _toFixed(logger::Level level) {
   switch (level) {
-    case logger::Level::Debug:
+    case logger::Level::KV_Debug:
       return "DBG";
-    case logger::Level::Info:
+    case logger::Level::KV_Info:
       return "INF";
-    case logger::Level::Warn:
+    case logger::Level::KV_Warn:
       return "WAR";
-    case logger::Level::Error:
+    case logger::Level::KV_Error:
       return "ERR";
     default:
       return "INF";
@@ -37,19 +37,19 @@ std::string_view tid() {
 logger::Level logger::parseString(std::string_view s)
 {
   if (s == "debug") {
-    return logger::Level::Debug;
+    return logger::Level::KV_Debug;
   }
   if (s == "info") {
-    return logger::Level::Info;
+    return logger::Level::KV_Info;
   }
   if (s == "warn") {
-    return logger::Level::Warn;
+    return logger::Level::KV_Warn;
   }
   if (s == "error") {
-    return logger::Level::Error;
+    return logger::Level::KV_Error;
   }
-  LOG_WARN("Unknown log level input. Setting up INFO level.");
-  return logger::Level::Info;
+  KV_LOG_WARN("Unknown log level input. Setting up INFO level.");
+  return logger::Level::KV_Info;
 }
 
 void logger::LogConfig::writeLogLine(Level level, std::string_view msg)

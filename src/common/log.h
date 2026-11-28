@@ -4,14 +4,14 @@
 #ifndef COMMON_LOG_H
 #define COMMON_LOG_H
 
-#define LOG_DEBUG(msg) do {if (logger::LogConfig::level() <= logger::Level::Debug) logger::LogConfig::writeLogLine(logger::Level::Debug, msg); } while (0)
-#define LOG_INFO(msg)  do {if (logger::LogConfig::level() <= logger::Level::Info)  logger::LogConfig::writeLogLine(logger::Level::Info,  msg); } while (0)
-#define LOG_WARN(msg)  do {if (logger::LogConfig::level() <= logger::Level::Warn)  logger::LogConfig::writeLogLine(logger::Level::Warn,  msg); } while (0)
-#define LOG_ERROR(msg) do {if (logger::LogConfig::level() <= logger::Level::Error) logger::LogConfig::writeLogLine(logger::Level::Error, msg); } while (0)
+#define KV_LOG_DEBUG(msg) do {if (logger::LogConfig::level() <= logger::Level::KV_Debug) logger::LogConfig::writeLogLine(logger::Level::KV_Debug, msg); } while (0)
+#define KV_LOG_INFO(msg)  do {if (logger::LogConfig::level() <= logger::Level::KV_Info)  logger::LogConfig::writeLogLine(logger::Level::KV_Info,  msg); } while (0)
+#define KV_LOG_WARN(msg)  do {if (logger::LogConfig::level() <= logger::Level::KV_Warn)  logger::LogConfig::writeLogLine(logger::Level::KV_Warn,  msg); } while (0)
+#define KV_LOG_ERROR(msg) do {if (logger::LogConfig::level() <= logger::Level::KV_Error) logger::LogConfig::writeLogLine(logger::Level::KV_Error, msg); } while (0)
 
 namespace logger {
 enum class Level {
-  Debug, Info, Warn, Error
+  KV_Debug, KV_Info, KV_Warn, KV_Error
 };
 
 Level parseString(std::string_view s);
@@ -24,7 +24,7 @@ class LogConfig {
   static void writeLogLine(Level level, std::string_view msg);
  private:
   LogConfig() = default;
-  inline static Level _level = Level::Info;
+  inline static Level _level = Level::KV_Info;
   inline static std::string _nodeId = "?";
 };
 } // namespace logger

@@ -15,9 +15,9 @@ int main() {
   }
 
   std::string msg = "Michal";
-  LOG_DEBUG(msg);
-  LOG_INFO(msg);
-  LOG_WARN(msg);
-  LOG_ERROR(msg);
+  KV_LOG_DEBUG(msg);
+  KV_LOG_INFO(msg);
+  KV_LOG_WARN(msg);
+  KV_LOG_ERROR(msg);
   return 0;
 }
