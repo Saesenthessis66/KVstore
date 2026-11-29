@@ -1,58 +1,57 @@
-#include "log.h"
+#include "common/log.h"
 
-#include <format>
+#include <unistd.h>
+
 #include <chrono>
 #include <iostream>
 #include <syncstream>
-#include <unistd.h>
 
 namespace {
-std::string_view _toFixed(logger::Level level) {
+std::string_view levelName(logger::Level level) {
   switch (level) {
-    case logger::Level::KV_Debug:
+    case logger::Level::kDebug:
       return "DBG";
-    case logger::Level::KV_Info:
+    case logger::Level::kInfo:
       return "INF";
-    case logger::Level::KV_Warn:
+    case logger::Level::kWarn:
       return "WAR";
-    case logger::Level::KV_Error:
+    case logger::Level::kError:
       return "ERR";
-    default:
-      return "INF";
   }
+  return "INF";
 }
 
 std::string timestamp() {
-  auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
-  auto local = std::chrono::zoned_time{std::chrono::current_zone(), now};
-  return std::format("{:%Y-%m-%d %H:%M:%S}", local);
+  auto now = std::chrono::floor<std::chrono::milliseconds>(
+    std::chrono::system_clock::now());
+  return std::format("{:%FT%TZ}", now);
 }
 
 std::string_view tid() {
   thread_local const std::string id = std::to_string(gettid());
   return id;
 }
-} // namespace
+}  // namespace
 
-logger::Level logger::parseString(std::string_view s)
-{
+logger::Level logger::parseString(std::string_view s) {
   if (s == "debug") {
-    return logger::Level::KV_Debug;
+    return logger::Level::kDebug;
   }
   if (s == "info") {
-    return logger::Level::KV_Info;
+    return logger::Level::kInfo;
   }
   if (s == "warn") {
-    return logger::Level::KV_Warn;
+    return logger::Level::kWarn;
   }
   if (s == "error") {
-    return logger::Level::KV_Error;
+    return logger::Level::kError;
   }
-  KV_LOG_WARN("Unknown log level input. Setting up INFO level.");
-  return logger::Level::KV_Info;
+  KV_LOG_WARN("Unknown log level '{}', using info", s);
+  return logger::Level::kInfo;
 }
 
-void logger::LogConfig::writeLogLine(Level level, std::string_view msg)
-{
-  std::osyncstream(std::cerr) << std::format("{} {} [NODE_ID: {}] [TID: {}] {}\n",timestamp(), _toFixed(level), logger::LogConfig::_nodeId, tid(), msg);
+void logger::LogConfig::writeLogLine(Level level, std::string_view msg) {
+  std::osyncstream(std::cerr) << std::format(
+    "{} {} [NODE_ID: {}] [TID: {}] {}\n",timestamp(), levelName(level), nodeId_, tid(), msg
+  );
 }

@@ -1,32 +1,41 @@
+#ifndef COMMON_LOG_H_
+#define COMMON_LOG_H_
+
+#include <format>
 #include <string>
 #include <string_view>
 
-#ifndef COMMON_LOG_H
-#define COMMON_LOG_H
 
-#define KV_LOG_DEBUG(msg) do {if (logger::LogConfig::level() <= logger::Level::KV_Debug) logger::LogConfig::writeLogLine(logger::Level::KV_Debug, msg); } while (0)
-#define KV_LOG_INFO(msg)  do {if (logger::LogConfig::level() <= logger::Level::KV_Info)  logger::LogConfig::writeLogLine(logger::Level::KV_Info,  msg); } while (0)
-#define KV_LOG_WARN(msg)  do {if (logger::LogConfig::level() <= logger::Level::KV_Warn)  logger::LogConfig::writeLogLine(logger::Level::KV_Warn,  msg); } while (0)
-#define KV_LOG_ERROR(msg) do {if (logger::LogConfig::level() <= logger::Level::KV_Error) logger::LogConfig::writeLogLine(logger::Level::KV_Error, msg); } while (0)
+#define KV_LOG_DEBUG(...) do {if (logger::LogConfig::level() <= logger::Level::kDebug)\
+  logger::LogConfig::writeLogLine(logger::Level::kDebug, std::format(__VA_ARGS__)); } while (0)
+
+#define KV_LOG_INFO(...)  do {if (logger::LogConfig::level() <= logger::Level::kInfo)\
+  logger::LogConfig::writeLogLine(logger::Level::kInfo,  std::format(__VA_ARGS__)); } while (0)
+
+#define KV_LOG_WARN(...)  do {if (logger::LogConfig::level() <= logger::Level::kWarn)\
+  logger::LogConfig::writeLogLine(logger::Level::kWarn,  std::format(__VA_ARGS__)); } while (0)
+
+#define KV_LOG_ERROR(...) do {if (logger::LogConfig::level() <= logger::Level::kError)\
+  logger::LogConfig::writeLogLine(logger::Level::kError, std::format(__VA_ARGS__)); } while (0)
 
 namespace logger {
 enum class Level {
-  KV_Debug, KV_Info, KV_Warn, KV_Error
+  kDebug, kInfo, kWarn, kError
 };
 
 Level parseString(std::string_view s);
 
 class LogConfig {
  public:
-  static void setLevel(Level level) { _level = level; }
-  static Level level() { return _level; }
-  static void setNodeID(std::string_view nodeId) { _nodeId = nodeId; }
+  static void setLevel(Level level) { level_ = level; }
+  static Level level() { return level_; }
+  static void setNodeId(std::string_view nodeId) { nodeId_ = nodeId; }
   static void writeLogLine(Level level, std::string_view msg);
  private:
   LogConfig() = default;
-  inline static Level _level = Level::KV_Info;
-  inline static std::string _nodeId = "?";
+  inline static Level level_ = Level::kInfo;
+  inline static std::string nodeId_ = "?";
 };
-} // namespace logger
+}  // namespace logger
 
-#endif // COMMON_LOG_H
+#endif  // COMMON_LOG_H_
