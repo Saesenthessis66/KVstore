@@ -3,13 +3,16 @@
 #include <cstdlib>
 
 int main() {
-  if (std::getenv("KV_LOG_LEVEL") != nullptr) {
-    logger::Level level = logger::parseString(std::getenv("KV_LOG_LEVEL"));
+  char* env_log_level = std::getenv("KV_LOG_LEVEL");
+  char* env_node_id = std::getenv("KV_NODE_ID");
+  
+  if (env_log_level != nullptr) {
+    logger::Level level = logger::parseString(env_log_level);
     logger::LogConfig::setLevel(level);
   }
 
-  if (std::getenv("KV_NODE_ID") != nullptr) {
-    logger::LogConfig::setNodeId(std::getenv("KV_NODE_ID"));
+  if (env_node_id != nullptr) {
+    logger::LogConfig::setNodeId(env_node_id);
   }
 
   int x = 13;

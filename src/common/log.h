@@ -1,7 +1,10 @@
 #ifndef COMMON_LOG_H_
 #define COMMON_LOG_H_
 
+#include <atomic>
 #include <format>
+#include <iostream>
+#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -28,13 +31,16 @@ Level parseString(std::string_view s);
 class LogConfig {
  public:
   static void setLevel(Level level) { level_ = level; }
-  static Level level() { return level_; }
-  static void setNodeId(std::string_view nodeId) { nodeId_ = nodeId; }
+  static Level level();
+  static void setNodeId(std::string_view nodeId);
+  static void setOutput(std::ostream* out);
   static void writeLogLine(Level level, std::string_view msg);
  private:
   LogConfig() = default;
-  inline static Level level_ = Level::kInfo;
+  inline static std::ostream *out_ = &std::cerr;
+  inline static std::atomic<Level> level_ = Level::kInfo;
   inline static std::string nodeId_ = "?";
+  inline static std::mutex mtx_ = std::mutex{};
 };
 }  // namespace logger
 

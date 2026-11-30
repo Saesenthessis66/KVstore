@@ -3,8 +3,6 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <iostream>
-#include <syncstream>
 
 namespace {
 std::string_view levelName(logger::Level level) {
@@ -50,8 +48,26 @@ logger::Level logger::parseString(std::string_view s) {
   return logger::Level::kInfo;
 }
 
+logger::Level logger::LogConfig::level() {
+  return level_;
+}
+
+void logger::LogConfig::setNodeId(std::string_view nodeId) {
+  std::scoped_lock lock{mtx_};
+  nodeId_ = nodeId;
+}
+
+void logger::LogConfig::setOutput(std::ostream *out) {
+  std::scoped_lock lock{mtx_};
+  out_ = out;
+}
+
 void logger::LogConfig::writeLogLine(Level level, std::string_view msg) {
-  std::osyncstream(std::cerr) << std::format(
-    "{} {} [NODE_ID: {}] [TID: {}] {}\n",timestamp(), levelName(level), nodeId_, tid(), msg
+  std::string log = std::format(
+    "{} {} [NODE_ID: {}] [TID: {}] {}\n", timestamp(), levelName(level), nodeId_, tid(), msg
   );
+
+  std::scoped_lock lock{mtx_};
+
+  *out_ << log;
 }
