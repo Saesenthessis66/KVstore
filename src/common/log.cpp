@@ -44,7 +44,7 @@ logger::Level logger::parseString(std::string_view s) {
   if (s == "error") {
     return logger::Level::kError;
   }
-  KV_LOG_WARN("Unknown log level '{}',using level INFO", s);
+  KV_LOG_WARN("Unknown log level '{}', using level INFO", s);
   return logger::Level::kInfo;
 }
 

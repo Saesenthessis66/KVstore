@@ -24,7 +24,14 @@ FetchContent_Declare(
   GIT_TAG v1.15.2
   GIT_SHALLOW TRUE
 )
+FetchContent_Declare(
+  CLI11
+  GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
+  GIT_TAG v2.7.2
+  GIT_SHALLOW TRUE
+)
 FetchContent_MakeAvailable(googletest)
+FetchContent_MakeAvailable(CLI11)
 
 add_compile_options(-Wall -Wextra)
 include_directories(${CMAKE_SOURCE_DIR}/src)

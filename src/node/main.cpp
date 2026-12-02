@@ -1,24 +1,30 @@
+#include <CLI/CLI.hpp>
+
 #include "common/log.h"
+#include "common/config.h"
 
-#include <cstdlib>
+int main(int argc, char** argv) {
+  kvstore::Config conf;
+  CLI::App app{"KVstore"};
 
-int main() {
-  char* env_log_level = std::getenv("KV_LOG_LEVEL");
-  char* env_node_id = std::getenv("KV_NODE_ID");
-  
-  if (env_log_level != nullptr) {
-    logger::Level level = logger::parseString(env_log_level);
-    logger::LogConfig::setLevel(level);
-  }
+  app.add_option("--id", conf.node_id, "Node ID")->required();
 
-  if (env_node_id != nullptr) {
-    logger::LogConfig::setNodeId(env_node_id);
-  }
+  app.add_option("-p,--port", conf.port, "Listen port")
+    ->check(CLI::Range(kvstore::kMinPort, kvstore::kMaxPort))
+    ->capture_default_str();
 
-  int x = 13;
-  KV_LOG_DEBUG("msg");
-  KV_LOG_INFO("");
-  KV_LOG_WARN("msg");
-  KV_LOG_ERROR("To je: {}", x);
+  app.add_option("--log-level", conf.log_level, "Log level")
+    ->check(CLI::IsMember({"debug", "info", "warn", "error"}))
+    ->envname("KV_LOG_LEVEL")
+    ->capture_default_str();
+
+  CLI11_PARSE(app, argc, argv);
+
+  logger::LogConfig::setLevel(logger::parseString(conf.log_level));
+  logger::LogConfig::setNodeId(conf.node_id);
+
+  KV_LOG_INFO("cli args: node id: {}, log level: {}, port: {}", 
+    conf.node_id, conf.log_level, conf.port);
+
   return 0;
 }
