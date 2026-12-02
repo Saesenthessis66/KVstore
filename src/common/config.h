@@ -3,7 +3,7 @@
 
 #include <string>
 
-namespace kvstore{
+namespace kvstore {
   constexpr int kDefaultPort = 2137;
   constexpr int kMinPort = 1;
   constexpr int kMaxPort = 65535;
@@ -13,5 +13,5 @@ struct Config {
   std::string node_id;
   std::string log_level = "info";
 };
-}  // namespace
+}  // namespace kvstore
 #endif  // COMMON_CONFIG_H_
