@@ -44,7 +44,7 @@ logger::Level logger::parseString(std::string_view s) {
   if (s == "error") {
     return logger::Level::kError;
   }
-  KV_LOG_WARN("Unknown log level '{}', using info", s);
+  KV_LOG_WARN("Unknown log level '{}',using level INFO", s);
   return logger::Level::kInfo;
 }
 
@@ -63,11 +63,9 @@ void logger::LogConfig::setOutput(std::ostream *out) {
 }
 
 void logger::LogConfig::writeLogLine(Level level, std::string_view msg) {
-  std::string log = std::format(
+  std::scoped_lock lock{mtx_};
+  
+  *out_ << std::format(
     "{} {} [NODE_ID: {}] [TID: {}] {}\n", timestamp(), levelName(level), nodeId_, tid(), msg
   );
-
-  std::scoped_lock lock{mtx_};
-
-  *out_ << log;
 }
