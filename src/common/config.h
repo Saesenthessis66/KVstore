@@ -7,7 +7,6 @@ namespace kvstore {
 constexpr int kDefaultPort = 2137;
 constexpr int kMinPort = 1;
 constexpr int kMaxPort = 65535;
-constexpr std::string kConfigFile = "node.ini";
 
 struct Config {
   int port = kDefaultPort;

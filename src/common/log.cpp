@@ -64,8 +64,9 @@ void logger::LogConfig::setOutput(std::ostream *out) {
 
 void logger::LogConfig::writeLogLine(Level level, std::string_view msg) {
   std::scoped_lock lock{mtx_};
-  
+
   *out_ << std::format(
-    "{} {} [NODE_ID: {}] [TID: {}] {}\n", timestamp(), levelName(level), nodeId_, tid(), msg
+    "{} {} [NODE_ID: {}] [TID: {}] {}\n", 
+    timestamp(), levelName(level), nodeId_, tid(), msg
   );
 }
