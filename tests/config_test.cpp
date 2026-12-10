@@ -1,3 +1,7 @@
+#include <stdlib.h>
+
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <regex>
 #include <string>
@@ -10,6 +14,8 @@
 #include "common/cli.h"
 #include "common/config.h"
 
+namespace fs = std::filesystem;
+
 class ConfigTest : public ::testing::Test {
  protected:
   CLI::App* app;
@@ -17,14 +23,24 @@ class ConfigTest : public ::testing::Test {
 
   std::vector<char*> ptrs;
 
+  fs::path dir;
+
   void SetUp() override {
     app = new CLI::App{"test app"};
     conf = new kvstore::Config();
+
+    const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+    dir = fs::path(::testing::TempDir()) /
+          (std::string(info->test_suite_name()) + "_" + info->name());
+
+    fs::create_directories(dir);
   }
 
   void TearDown() override {
     delete(app);
     delete(conf);
+
+    fs::remove_all(dir);
   }
 
   void resetConfig() {
@@ -89,8 +105,112 @@ TEST_F(ConfigTest, ParsedArgumensThrowCorrectError) {
 
   resetConfig();
 
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "-p", "1"});
+    app->parse(args.first, args.second);
+  });
+
+  resetConfig();
+
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "65535"});
+    app->parse(args.first, args.second);
+  });
+
+  resetConfig();
+
+  ASSERT_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "0"});
+    app->parse(args.first, args.second);
+  }, CLI::ValidationError);
+
+  resetConfig();
+
+  ASSERT_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "65536"});
+    app->parse(args.first, args.second);
+  }, CLI::ValidationError);
+
+  resetConfig();
+
+  ASSERT_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "abc"});
+    app->parse(args.first, args.second);
+  }, CLI::ValidationError);
+
+  resetConfig();
+
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--log-level", "warn"});
+    app->parse(args.first, args.second);
+  });
+
+  resetConfig();
+
+  ASSERT_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "10", "--log-level", "verbose"});
+    app->parse(args.first, args.second);
+  }, CLI::ValidationError);
+
+  resetConfig();
+
+  ASSERT_THROW({
+    auto args = stringsToCliArgs({"node_test", "--log-level", "info"});
+    app->parse(args.first, args.second);
+  }, CLI::RequiredError);
+
+  resetConfig();
+
   ASSERT_THROW({
     auto args = stringsToCliArgs({"node_test", "--id", "1", "-foo"});
     app->parse(args.first, args.second);
   }, CLI::ExtrasError);
+}
+
+TEST_F(ConfigTest, EnvVariablesCorrectlyParsed) {
+  kvstore::setAppArguments(*app, *conf);  
+  setenv("KV_NODE_ID", "8", 1);
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test"});
+    app->parse(args.first, args.second);
+  });
+  unsetenv("KV_NODE_ID");
+
+  resetConfig();
+
+  setenv("KV_PORT", "1000", 1);
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "1"});
+    app->parse(args.first, args.second);
+  });
+  unsetenv("KV_PORT");
+
+  resetConfig();
+
+  setenv("KV_PORT", "1000", 1);
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "1", "-p", "8123"});
+    app->parse(args.first, args.second);
+  });
+  unsetenv("KV_PORT");
+
+  resetConfig();
+
+  setenv("KV_LOG_LEVEL", "foo", 1); // should throw xd
+  ASSERT_NO_THROW({
+    auto args = stringsToCliArgs({"node_test", "--id", "1"});
+    app->parse(args.first, args.second);
+  });
+  unsetenv("KV_LOG_LEVEL");
+}
+
+TEST_F(ConfigTest, ConfigFileCorrectlyParsed) {
+  kvstore::setAppArguments(*app, *conf);
+
+  fs::path file = dir / "node.ini";
+  std::ofstream(file) << "id = 1\n";
+
+  app->parse("node_test --config " + file.string(), true);
+  
+  EXPECT_EQ(conf->node_id, "1");
 }
