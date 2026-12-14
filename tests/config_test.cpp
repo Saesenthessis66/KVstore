@@ -135,7 +135,7 @@ INSTANTIATE_TEST_SUITE_P(
     )
 );
 
-TEST_P(CLIParsingTest, ValidatesCLIArguments) {
+TEST_P(CLIParsingTest, ThrowsCerainError) {
   const auto& [input, expected] = GetParam();
 
   kvstore::setAppArguments(app, conf); 
@@ -152,7 +152,12 @@ INSTANTIATE_TEST_SUITE_P(
     InvalidCLIArguments,
     CLIParsingTest,
     ::testing::Values(
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "0"}, "ValidationError"}
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "0"}            , "ValidationError"},
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "65536"}        , "ValidationError"},
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "abc"}          , "ValidationError"},
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--log-level", "verbose"} , "ValidationError"},
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--log-level", "info"}                  , "RequiredError"},
+      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "1", "--foo"}                   , "ExtrasError"}
     )
 );
 
@@ -173,6 +178,8 @@ TEST_F(ConfigTest, ParsedArgumensThrowCorrectError) {
     app.parse(args.first, args.second);
   });
 
+  ASSERT_EQ(conf.port, 1);
+
   resetConfig();
 
   ASSERT_NO_THROW({
@@ -180,26 +187,7 @@ TEST_F(ConfigTest, ParsedArgumensThrowCorrectError) {
     app.parse(args.first, args.second);
   });
 
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "0"});
-    app.parse(args.first, args.second);
-  }, CLI::ValidationError);
-
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "65536"});
-    app.parse(args.first, args.second);
-  }, CLI::ValidationError);
-
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "abc"});
-    app.parse(args.first, args.second);
-  }, CLI::ValidationError);
+  ASSERT_EQ(conf.port, 65535);
 
   resetConfig();
 
@@ -208,26 +196,7 @@ TEST_F(ConfigTest, ParsedArgumensThrowCorrectError) {
     app.parse(args.first, args.second);
   });
 
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--log-level", "verbose"});
-    app.parse(args.first, args.second);
-  }, CLI::ValidationError);
-
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--log-level", "info"});
-    app.parse(args.first, args.second);
-  }, CLI::RequiredError);
-
-  resetConfig();
-
-  ASSERT_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "1", "--foo"});
-    app.parse(args.first, args.second);
-  }, CLI::ExtrasError);
+  ASSERT_EQ(conf.log_level, "warn");
 }
 
 TEST_F(ConfigTest, EnvVariablesCorrectlyParsed) {
@@ -257,11 +226,12 @@ TEST_F(ConfigTest, EnvVariablesCorrectlyParsed) {
     auto args = stringsToCliArgs({"node_test", "--id", "1", "-p", "8123"});
     app.parse(args.first, args.second);
   });
+  ASSERT_EQ(conf.port, 8123);
   unsetenv("KV_PORT");
 
   resetConfig();
 
-  setenv("KV_LOG_LEVEL", "foo", 1); // shouldnt throw -  use this as it is implemented in CLI11 - silently dropped. need to bre addressed in readme.
+  setenv("KV_LOG_LEVEL", "foo", 1);
   ASSERT_NO_THROW({
     auto args = stringsToCliArgs({"node_test", "--id", "1"});
     app.parse(args.first, args.second);
@@ -269,15 +239,81 @@ TEST_F(ConfigTest, EnvVariablesCorrectlyParsed) {
   unsetenv("KV_LOG_LEVEL");
 }
 
-TEST_F(ConfigTest, ConfigFileCorrectlyParsed) {
+TEST_F(ConfigTest, LoadValuesNoId) {
   kvstore::setAppArguments(app, conf);
 
   fs::path file = dir / "node.ini";
-  std::ofstream(file) << "id = 1\n";
+  std::ofstream(file) << "port = 5000\n" << "log-level = warn\n";
+
+  app.parse("node_test --id 5 --config " + file.string(), true);
+  
+  EXPECT_EQ(conf.port, 5000);
+  EXPECT_EQ(conf.log_level, "warn");
+}
+
+TEST_F(ConfigTest, LoadAllValues) {
+  kvstore::setAppArguments(app, conf);
+
+  fs::path file = dir / "node.ini";
+  std::ofstream(file) << "id = 12-ab\n" << "port = 50\n" << "log-level = warn\n";
 
   app.parse("node_test --config " + file.string(), true);
   
-  EXPECT_EQ(conf.node_id, "1");
+  EXPECT_EQ(conf.node_id, "12-ab");
+  EXPECT_EQ(conf.port, 50);
+  EXPECT_EQ(conf.log_level, "warn");
+}
+
+TEST_F(ConfigTest, CLIWinsWithConfFile) {
+  kvstore::setAppArguments(app, conf);
+
+  fs::path file = dir / "node.ini";
+  std::ofstream(file) << "port = 1000\n";
+
+  app.parse("node_test --id 10 --port 5000 --config " + file.string(), true);
+  
+  EXPECT_EQ(conf.port, 5000);
+}
+
+TEST_F(ConfigTest, ConfFIleWinsWithEnvVar) {
+  kvstore::setAppArguments(app, conf);
+
+  fs::path file = dir / "node.ini";
+  std::ofstream(file) << "log-level = debug\n";
+
+  setenv("KV_LOG_LEVEL", "warn", 1);
+
+  app.parse("node_test --id 5 --config " + file.string(), true);
+  
+  EXPECT_EQ(conf.log_level, "debug");
+  unsetenv("KV_PORT");
+}
+
+TEST_F(ConfigTest, UnknownVariableInConfThrowsError) {
+  kvstore::setAppArguments(app, conf);
+
+  fs::path file = dir / "node.ini";
+  std::ofstream(file) << "iddd = 1\n";
+
+  ASSERT_THROW({
+  app.parse("node_test --id 10 --config " + file.string(), true);
+  }, CLI::ConfigError);
+}
+
+TEST_F(ConfigTest, ConfigFileCorrectlyParsed) {
+  kvstore::setAppArguments(app, conf);
+
+  ASSERT_THROW({
+  app.parse("node_test --id 10 --config non_existent.file", true);
+  }, CLI::FileError);
+}
+
+TEST_F(ConfigTest, NoConfigDoesNotThrowError) {
+  kvstore::setAppArguments(app, conf);
+  
+  ASSERT_NO_THROW({
+    app.parse("node_test --id 10", true);
+  });
 }
 
 TEST_F(ConfigTest, CorrectExitCodes) {
