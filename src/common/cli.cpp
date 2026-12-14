@@ -47,7 +47,7 @@ void setAppArguments(CLI::App& app, Config& conf) {
   app.allow_config_extras(false);
 }
 
-ExitCodes parseArgs(CLI::App &app, int argc, const char *const *argv) {
+ExitCodes parseArgs(CLI::App& app, int argc, const char* const* argv) {
   try {
     app.parse(argc, argv);
   } catch (const CLI::CallForHelp& e) {
@@ -67,7 +67,7 @@ ExitCodes parseArgs(CLI::App &app, int argc, const char *const *argv) {
 }
 
 std::optional<std::string> validateConfig(const Config& conf) {
-  static const std::regex& kNodeId = 
+  static const std::regex& kNodeId =
     *new std::regex(R"(\d{1,4}(?:-[a-zA-Z]{2})?)");
 
   if (!std::regex_match(conf.node_id, kNodeId)) {
