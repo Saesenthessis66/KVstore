@@ -31,6 +31,10 @@ namespace fs = std::filesystem;
 
 using kvstore::ExitCodes;
 
+// Test-only exit code for "initConfig said continue": the real node would
+// start running here. Death tests use it to tell "stopped" from "continued".
+constexpr int kContinued = 100;
+
 std::string joinArgs(const std::vector<std::string>& args) {
   std::string out;
   for (const auto& arg : args) {
@@ -72,12 +76,15 @@ std::ostream& operator<<(std::ostream& os, const ParseErrorCase& c) {
 struct ExitCodeCase {
   std::string name;
   std::vector<std::string> args;
-  ExitCodes expected;
+  std::optional<ExitCodes> expected;  // std::nullopt means continue.
 };
 
 std::ostream& operator<<(std::ostream& os, const ExitCodeCase& c) {
+  std::string expected = c.expected
+                             ? std::to_string(static_cast<int>(*c.expected))
+                             : "continue";
   return os << std::format("args = [{}], expected = {}", joinArgs(c.args),
-                           static_cast<int>(c.expected));
+                           expected);
 }
 
 class ConfigTest : public ::testing::Test {
@@ -132,9 +139,13 @@ class ConfigTest : public ::testing::Test {
     auto [argc, argv] = toArgv(args);
     app_.parse(argc, argv);
   }
+  // Mirrors main(): a returned code means stop with it. std::nullopt means
+  // the node would keep running, reported here as kContinued.
   [[noreturn]] void exitLikeMain(const std::vector<std::string>& args) {
     auto [argc, argv] = toArgv(args);
-    std::exit(static_cast<int>(kvstore::initConfig(conf_, argc, argv)));
+    std::optional<ExitCodes> exit_code =
+        kvstore::initConfig(conf_, argc, argv);
+    std::exit(exit_code ? static_cast<int>(*exit_code) : kContinued);
   }
 
   CLI::App app_{"test app"};
@@ -353,9 +364,8 @@ INSTANTIATE_TEST_SUITE_P(
         ExitCodeCase{"MissingConfigFile",
                      {"--id", "15", "--config", "missing.ini"},
                      ExitCodes::kBadConfig},
-        ExitCodeCase{"InvalidIdStillParses", {"--id", "abc"},
-                     ExitCodes::kSuccess},
-        ExitCodeCase{"ValidArgs", {"--id", "12"}, ExitCodes::kSuccess}),
+        ExitCodeCase{"InvalidIdStillParses", {"--id", "abc"}, std::nullopt},
+        ExitCodeCase{"ValidArgs", {"--id", "12"}, std::nullopt}),
     caseName<ExitCodeCase>);
 
 TEST_F(ConfigTest, InitConfigRejectsInvalidId) {
@@ -363,20 +373,22 @@ TEST_F(ConfigTest, InitConfigRejectsInvalidId) {
   auto [argc, argv] = toArgv({"--config", file.string()});
 
   kvstore::setAppArguments(app_, conf_);
-  EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), ExitCodes::kSuccess);
+  EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), std::nullopt);
 
   kvstore::Config conf;
   EXPECT_EQ(kvstore::initConfig(conf, argc, argv), ExitCodes::kBadConfig);
 }
 
-TEST_F(ConfigTest, InitConfigReturnsSuccessForHelp) {
+TEST_F(ConfigTest, InitConfigStopsWithZeroForHelp) {
   auto [argc, argv] = toArgv({"--help"});
 
   kvstore::setAppArguments(app_, conf_);
   EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), ExitCodes::kHelpCall);
 
   kvstore::Config conf;
-  EXPECT_EQ(kvstore::initConfig(conf, argc, argv), ExitCodes::kSuccess);
+  std::optional<ExitCodes> exit_code = kvstore::initConfig(conf, argc, argv);
+  ASSERT_TRUE(exit_code.has_value());
+  EXPECT_EQ(static_cast<int>(*exit_code), 0);
 }
 
 TEST_F(ConfigTest, InitConfigReturnsBadConfigForUnknownKey) {
@@ -388,11 +400,12 @@ TEST_F(ConfigTest, InitConfigReturnsBadConfigForUnknownKey) {
 
 using ConfigDeathTest = ConfigTest;
 
-TEST_F(ConfigDeathTest, ValidArgsExitWithSuccess) {
-  EXPECT_EXIT(exitLikeMain({"--id", "12"}), ::testing::ExitedWithCode(0),
-              "");
+TEST_F(ConfigDeathTest, ValidArgsContinue) {
+  EXPECT_EXIT(exitLikeMain({"--id", "12"}),
+              ::testing::ExitedWithCode(kContinued), "");
 }
 
+// Help must stop the program: continuing would exit with kContinued.
 TEST_F(ConfigDeathTest, HelpExitsWithSuccess) {
   EXPECT_EXIT(exitLikeMain({"--help"}), ::testing::ExitedWithCode(0), "");
 }

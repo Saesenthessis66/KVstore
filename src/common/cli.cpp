@@ -7,17 +7,16 @@
 
 namespace kvstore {
 
-ExitCodes initConfig(Config& conf, int argc, const char* const* argv) {
+std::optional<ExitCodes> initConfig(
+  Config& conf, int argc, const char* const* argv
+  ) {
   CLI::App app{"KVstore"};
   setAppArguments(app, conf);
 
-  ExitCodes error_code = parseArgs(app, argc, argv);
+  std::optional<ExitCodes> exit_code = parseArgs(app, argc, argv);
 
-  if (error_code != ExitCodes::kSuccess) {
-    if (error_code == ExitCodes::kHelpCall) {
-      return ExitCodes::kSuccess;
-    }
-    return error_code;
+  if (exit_code != std::nullopt) {
+    return exit_code;
   }
 
   std::optional<std::string> validation_error_string = validateConfig(conf);
@@ -26,7 +25,7 @@ ExitCodes initConfig(Config& conf, int argc, const char* const* argv) {
     return ExitCodes::kBadConfig;
   }
 
-  return ExitCodes::kSuccess;
+  return std::nullopt;
 }
 
 void setAppArguments(CLI::App& app, Config& conf) {
@@ -47,7 +46,9 @@ void setAppArguments(CLI::App& app, Config& conf) {
   app.allow_config_extras(false);
 }
 
-ExitCodes parseArgs(CLI::App& app, int argc, const char* const* argv) {
+std::optional<ExitCodes> parseArgs(
+    CLI::App& app,int argc, const char* const* argv
+  ) {
   try {
     app.parse(argc, argv);
   } catch (const CLI::CallForHelp& e) {
@@ -63,7 +64,7 @@ ExitCodes parseArgs(CLI::App& app, int argc, const char* const* argv) {
     app.exit(e);
     return ExitCodes::kBadArg;
   }
-  return ExitCodes::kSuccess;
+  return std::nullopt;
 }
 
 std::optional<std::string> validateConfig(const Config& conf) {

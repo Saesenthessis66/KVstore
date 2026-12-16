@@ -11,12 +11,16 @@
 namespace kvstore {
 
 enum class ExitCodes {
-  kSuccess = 0, kHelpCall = 255, kAppFailure = 70, kBadArg = 64, kBadConfig = 78
+  kHelpCall = 0, kAppFailure = 70, kBadArg = 64, kBadConfig = 78
 };
 
-ExitCodes initConfig(Config& conf, int argc, const char* const* argv);
+std::optional<ExitCodes> initConfig(
+  Config& conf, int argc, const char* const* argv
+);
 void setAppArguments(CLI::App& app, Config& conf);
-ExitCodes parseArgs(CLI::App& app, int argc, const char* const* argv);
+std::optional<ExitCodes> parseArgs(
+  CLI::App& app, int argc, const char* const* argv
+);
 std::optional<std::string> validateConfig(const Config& conf);
 
 }  // namespace kvstore

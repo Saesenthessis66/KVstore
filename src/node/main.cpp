@@ -1,11 +1,16 @@
+#include <optional>
+
 #include "common/cli.h"
 #include "common/log.h"
 
 int main(int argc, char** argv) {
   kvstore::Config conf;
-  int config_error = static_cast<int>(kvstore::initConfig(conf, argc, argv));
-  if (config_error) {
-    return config_error;
+
+  std::optional<kvstore::ExitCodes> config_exit_code = 
+    kvstore::initConfig(conf, argc, argv);
+
+  if (config_exit_code) {
+    return static_cast<int>(*config_exit_code);
   }
 
   logger::LogConfig::setLevel(logger::parseString(conf.log_level));
