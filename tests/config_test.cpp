@@ -1,326 +1,420 @@
 #include <stdlib.h>
 
+#include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iostream>
+#include <optional>
+#include <ostream>
 #include <string>
+#include <utility>
 #include <vector>
 
-#include <CLI/App.hpp>
+#include <CLI/CLI.hpp>
 #include <gtest/gtest.h>
 
 #include "common/cli.h"
 #include "common/config.h"
 
+namespace kvstore {
+
+void PrintTo(ExitCodes code, std::ostream* os) {
+  *os << static_cast<int>(code);
+}
+
+}  // namespace kvstore
+
+namespace {
+
 namespace fs = std::filesystem;
 
-struct ValidatedConfigErrorMessagePresentCase {
+using kvstore::ExitCodes;
+
+std::string joinArgs(const std::vector<std::string>& args) {
+  std::string out;
+  for (const auto& arg : args) {
+    if (!out.empty()) {
+      out += ", ";
+    }
+    out += '"' + arg + '"';
+  }
+  return out;
+}
+
+template <typename Case>
+std::string caseName(const ::testing::TestParamInfo<Case>& info) {
+  return info.param.name;
+}
+
+struct NodeIdCase {
+  std::string name;
   std::string input;
   std::optional<std::string> expected;
 };
 
-std::ostream& operator<<(std::ostream& os, const ValidatedConfigErrorMessagePresentCase& c) {
-  return os << std::format("input = {}, expected = {}", c.input, (c.expected == std::nullopt) ? "Empty error message" : *(c.expected));
+std::ostream& operator<<(std::ostream& os, const NodeIdCase& c) {
+  return os << std::format("input = \"{}\", expected = {}", c.input,
+                           c.expected.value_or("valid"));
 }
 
-struct ParsedArgumensThrowCorrectErrorCase {
-  std::vector<std::string> input;
+struct ParseErrorCase {
+  std::string name;
+  std::vector<std::string> args;
   std::string expected;
 };
 
-std::ostream& operator<<(std::ostream& os, const ParsedArgumensThrowCorrectErrorCase& c) {
-  return os << std::format("input = [{}], expected = {}",
-    [&c] {
-        std::string out;
-        for (const auto& s : c.input) {
-            if (!out.empty()) out += ", ";
-            out += '"' + s + '"';
-        }
-        return out;
-    }(), 
-    c.expected);
+std::ostream& operator<<(std::ostream& os, const ParseErrorCase& c) {
+  return os << std::format("args = [{}], expected = {}", joinArgs(c.args),
+                           c.expected);
+}
+
+struct ExitCodeCase {
+  std::string name;
+  std::vector<std::string> args;
+  ExitCodes expected;
+};
+
+std::ostream& operator<<(std::ostream& os, const ExitCodeCase& c) {
+  return os << std::format("args = [{}], expected = {}", joinArgs(c.args),
+                           static_cast<int>(c.expected));
 }
 
 class ConfigTest : public ::testing::Test {
  protected:
-  CLI::App app = CLI::App{"test app"};
-  kvstore::Config conf;
-
-  std::vector<std::string> strs;
-  std::vector<char*> ptrs;
-
-  fs::path dir;
-  fs::path curr_dir;
-
   void SetUp() override {
-    conf = kvstore::Config();
-
     const auto* info = ::testing::UnitTest::GetInstance()->current_test_info();
+    std::string folder =
+        std::string(info->test_suite_name()) + "_" + info->name();
+    std::replace(folder.begin(), folder.end(), '/', '_');
 
-    dir = fs::path(::testing::TempDir()) /
-          (std::string(info->test_suite_name()) + "_" + info->name());
-    fs::create_directories(dir);
+    temp_dir_ = fs::path(::testing::TempDir()) / folder;
+    fs::create_directories(temp_dir_);
 
-    curr_dir = fs::current_path();
-    fs::current_path(dir);
+    original_dir_ = fs::current_path();
+    fs::current_path(temp_dir_);
 
-    unsetenv("KV_NODE_ID");
-    unsetenv("KV_PORT");
-    unsetenv("KV_LOG_LEVEL");
+    clearEnv();
   }
 
   void TearDown() override {
+    fs::current_path(original_dir_);
+    fs::remove_all(temp_dir_);
+    clearEnv();
+  }
 
-    fs::current_path(curr_dir);
-
-    fs::remove_all(dir);
-
+  static void clearEnv() {
     unsetenv("KV_NODE_ID");
     unsetenv("KV_PORT");
     unsetenv("KV_LOG_LEVEL");
   }
 
-  void resetConfig() {
-    conf = kvstore::Config();
+  fs::path writeConfigFile(const std::string& content,
+                           const std::string& file_name = "test.ini") {
+    fs::path path = temp_dir_ / file_name;
+    std::ofstream(path) << content;
+    return path;
   }
 
-  std::pair<int, char**> stringsToCliArgs(std::vector<std::string> args) {
-    ptrs.clear();
-    strs = args;
-    for(auto& s : strs) {
-      ptrs.push_back(s.data());
+  std::pair<int, char**> toArgv(const std::vector<std::string>& args) {
+    arg_strings_ = {"node_test"};
+    arg_strings_.insert(arg_strings_.end(), args.begin(), args.end());
+    arg_ptrs_.clear();
+    for (auto& arg : arg_strings_) {
+      arg_ptrs_.push_back(arg.data());
     }
-    ptrs.push_back(nullptr);  
-    return std::make_pair(static_cast<int>(strs.size()), ptrs.data());
+    arg_ptrs_.push_back(nullptr);
+    return {static_cast<int>(arg_strings_.size()), arg_ptrs_.data()};
   }
+
+  void parse(const std::vector<std::string>& args) {
+    kvstore::setAppArguments(app_, conf_);
+    auto [argc, argv] = toArgv(args);
+    app_.parse(argc, argv);
+  }
+  [[noreturn]] void exitLikeMain(const std::vector<std::string>& args) {
+    auto [argc, argv] = toArgv(args);
+    std::exit(static_cast<int>(kvstore::initConfig(conf_, argc, argv)));
+  }
+
+  CLI::App app_{"test app"};
+  kvstore::Config conf_;
+
+ private:
+  std::vector<std::string> arg_strings_;
+  std::vector<char*> arg_ptrs_;
+  fs::path temp_dir_;
+  fs::path original_dir_;
 };
 
-class NodeIdValidationTest : public ConfigTest, public ::testing::WithParamInterface<ValidatedConfigErrorMessagePresentCase> {};
-class CLIParsingTest : public ConfigTest, public ::testing::WithParamInterface<ParsedArgumensThrowCorrectErrorCase> {};
+class NodeIdValidationTest : public ::testing::TestWithParam<NodeIdCase> {};
 
 TEST_P(NodeIdValidationTest, ValidatesNodeId) {
-  const auto& [input, expected] = GetParam();
-  std::optional<std::string> validation_error_string; 
+  kvstore::Config conf;
+  conf.node_id = GetParam().input;
 
-  conf.node_id = input;
-
-  validation_error_string = validateConfig(conf);
-  EXPECT_EQ(validation_error_string, expected);
+  EXPECT_EQ(kvstore::validateConfig(conf), GetParam().expected);
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    ValidNodeIds,
-    NodeIdValidationTest,
-    ::testing::Values(
-      ValidatedConfigErrorMessagePresentCase{"1",       std::nullopt},
-      ValidatedConfigErrorMessagePresentCase{"1234",    std::nullopt},
-      ValidatedConfigErrorMessagePresentCase{"12-ab",   std::nullopt},
-      ValidatedConfigErrorMessagePresentCase{"0000-XP", std::nullopt}
-    )
-);
+    ValidNodeIds, NodeIdValidationTest,
+    ::testing::Values(NodeIdCase{"OneDigit", "1", std::nullopt},
+                      NodeIdCase{"FourDigits", "1234", std::nullopt},
+                      NodeIdCase{"LowerCaseSuffix", "12-ab", std::nullopt},
+                      NodeIdCase{"UpperCaseSuffix", "0000-XP", std::nullopt}),
+    caseName<NodeIdCase>);
 
 INSTANTIATE_TEST_SUITE_P(
-    InvalidNodeIds,
-    NodeIdValidationTest,
+    InvalidNodeIds, NodeIdValidationTest,
     ::testing::Values(
-      ValidatedConfigErrorMessagePresentCase{"",        std::optional<std::string>("Node id:  not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"12345",   std::optional<std::string>("Node id: 12345 not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"abc",     std::optional<std::string>("Node id: abc not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"12-",     std::optional<std::string>("Node id: 12- not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"12-a",    std::optional<std::string>("Node id: 12-a not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"12-abc",  std::optional<std::string>("Node id: 12-abc not valid.")},
-      ValidatedConfigErrorMessagePresentCase{"12-1a",   std::optional<std::string>("Node id: 12-1a not valid.")},
-      ValidatedConfigErrorMessagePresentCase{" 12, 12", std::optional<std::string>("Node id:  12, 12 not valid.")}
-    )
-);
+        NodeIdCase{"Empty", "", "Node id:  not valid."},
+        NodeIdCase{"FiveDigits", "12345", "Node id: 12345 not valid."},
+        NodeIdCase{"Letters", "abc", "Node id: abc not valid."},
+        NodeIdCase{"DashWithoutSuffix", "12-", "Node id: 12- not valid."},
+        NodeIdCase{"OneLetterSuffix", "12-a", "Node id: 12-a not valid."},
+        NodeIdCase{"ThreeLetterSuffix", "12-abc",
+                   "Node id: 12-abc not valid."},
+        NodeIdCase{"DigitInSuffix", "12-1a", "Node id: 12-1a not valid."},
+        NodeIdCase{"LeadingSpace", " 12", "Node id:  12 not valid."},
+        NodeIdCase{"TrailingSpace", "12 ", "Node id: 12  not valid."}),
+    caseName<NodeIdCase>);
 
-TEST_P(CLIParsingTest, ThrowsCerainError) {
-  const auto& [input, expected] = GetParam();
+TEST_F(ConfigTest, ParsesIdAndKeepsDefaults) {
+  parse({"--id", "7"});
 
-  kvstore::setAppArguments(app, conf); 
+  EXPECT_EQ(conf_.node_id, "7");
+  EXPECT_EQ(conf_.port, kvstore::kDefaultPort);
+  EXPECT_EQ(conf_.log_level, "info");
+}
+
+TEST_F(ConfigTest, ParsesShortPortFlagAtMinPort) {
+  parse({"--id", "10", "-p", "1"});
+
+  EXPECT_EQ(conf_.port, kvstore::kMinPort);
+}
+
+TEST_F(ConfigTest, ParsesLongPortFlagAtMaxPort) {
+  parse({"--id", "10", "--port", "65535"});
+
+  EXPECT_EQ(conf_.port, kvstore::kMaxPort);
+}
+
+TEST_F(ConfigTest, ParsesLogLevel) {
+  parse({"--id", "10", "--log-level", "warn"});
+
+  EXPECT_EQ(conf_.log_level, "warn");
+}
+
+class CliParsingTest : public ConfigTest,
+                       public ::testing::WithParamInterface<ParseErrorCase> {};
+
+TEST_P(CliParsingTest, ThrowsExpectedError) {
+  const ParseErrorCase& test_case = GetParam();
 
   try {
-  auto args = stringsToCliArgs(input);
-  app.parse(args.first, args.second);
-  } catch(const CLI::Error& e) {
-    EXPECT_EQ(e.get_name(), expected);
+    parse(test_case.args);
+    FAIL() << "Expected " << test_case.expected << ", but parsing succeeded.";
+  } catch (const CLI::Error& e) {
+    EXPECT_EQ(e.get_name(), test_case.expected);
   }
 }
 
 INSTANTIATE_TEST_SUITE_P(
-    InvalidCLIArguments,
-    CLIParsingTest,
+    InvalidCliArguments, CliParsingTest,
     ::testing::Values(
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "0"}            , "ValidationError"},
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "65536"}        , "ValidationError"},
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--port", "abc"}          , "ValidationError"},
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "10", "--log-level", "verbose"} , "ValidationError"},
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--log-level", "info"}                  , "RequiredError"},
-      ParsedArgumensThrowCorrectErrorCase{{"node_test", "--id", "1", "--foo"}                   , "ExtrasError"}
-    )
-);
+        ParseErrorCase{"PortZero", {"--id", "10", "--port", "0"},
+                       "ValidationError"},
+        ParseErrorCase{"PortAboveMax", {"--id", "10", "--port", "65536"},
+                       "ValidationError"},
+        ParseErrorCase{"PortNotNumber", {"--id", "10", "--port", "abc"},
+                       "ValidationError"},
+        ParseErrorCase{"UnknownLogLevel",
+                       {"--id", "10", "--log-level", "verbose"},
+                       "ValidationError"},
+        ParseErrorCase{"MissingId", {"--log-level", "info"}, "RequiredError"},
+        ParseErrorCase{"UnknownOption", {"--id", "1", "--foo"},
+                       "ExtrasError"}),
+    caseName<ParseErrorCase>);
 
-TEST_F(ConfigTest, ParsedArgumensThrowCorrectError) {
-  kvstore::setAppArguments(app, conf); 
 
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "7"});
-    app.parse(args.first, args.second);
-  });
-
-  ASSERT_EQ(conf.node_id, "7");
-
-  resetConfig();
-
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "-p", "1"});
-    app.parse(args.first, args.second);
-  });
-
-  ASSERT_EQ(conf.port, 1);
-
-  resetConfig();
-
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--port", "65535"});
-    app.parse(args.first, args.second);
-  });
-
-  ASSERT_EQ(conf.port, 65535);
-
-  resetConfig();
-
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "10", "--log-level", "warn"});
-    app.parse(args.first, args.second);
-  });
-
-  ASSERT_EQ(conf.log_level, "warn");
-}
-
-TEST_F(ConfigTest, EnvVariablesCorrectlyParsed) {
-  kvstore::setAppArguments(app, conf);  
+TEST_F(ConfigTest, EnvSetsNodeId) {
   setenv("KV_NODE_ID", "8", 1);
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test"});
-    app.parse(args.first, args.second);
-  });
-  ASSERT_EQ(conf.node_id, "8");
-  unsetenv("KV_NODE_ID");
 
-  resetConfig();
+  parse({});
 
+  EXPECT_EQ(conf_.node_id, "8");
+}
+
+TEST_F(ConfigTest, EnvSetsPort) {
   setenv("KV_PORT", "1000", 1);
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "1"});
-    app.parse(args.first, args.second);
-  });
-  ASSERT_EQ(conf.node_id, "1");
-  unsetenv("KV_PORT");
 
-  resetConfig();
+  parse({"--id", "1"});
 
+  EXPECT_EQ(conf_.port, 1000);
+}
+
+TEST_F(ConfigTest, CliOverridesEnv) {
   setenv("KV_PORT", "1000", 1);
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "1", "-p", "8123"});
-    app.parse(args.first, args.second);
-  });
-  ASSERT_EQ(conf.port, 8123);
-  unsetenv("KV_PORT");
 
-  resetConfig();
+  parse({"--id", "1", "-p", "8123"});
 
+  EXPECT_EQ(conf_.port, 8123);
+}
+
+TEST_F(ConfigTest, InvalidEnvValueIsIgnored) {
   setenv("KV_LOG_LEVEL", "foo", 1);
-  ASSERT_NO_THROW({
-    auto args = stringsToCliArgs({"node_test", "--id", "1"});
-    app.parse(args.first, args.second);
-  });
-  unsetenv("KV_LOG_LEVEL");
+
+  parse({"--id", "1"});
+
+  EXPECT_EQ(conf_.log_level, "info");
 }
 
-TEST_F(ConfigTest, LoadValuesNoId) {
-  kvstore::setAppArguments(app, conf);
+TEST_F(ConfigTest, ConfigFileSetsPortAndLogLevel) {
+  fs::path file = writeConfigFile("port = 5000\nlog-level = warn\n");
 
-  fs::path file = dir / "node.ini";
-  std::ofstream(file) << "port = 5000\n" << "log-level = warn\n";
+  parse({"--id", "5", "--config", file.string()});
 
-  app.parse("node_test --id 5 --config " + file.string(), true);
-  
-  EXPECT_EQ(conf.port, 5000);
-  EXPECT_EQ(conf.log_level, "warn");
+  EXPECT_EQ(conf_.port, 5000);
+  EXPECT_EQ(conf_.log_level, "warn");
 }
 
-TEST_F(ConfigTest, LoadAllValues) {
-  kvstore::setAppArguments(app, conf);
+TEST_F(ConfigTest, ConfigFileCanProvideId) {
+  fs::path file =
+      writeConfigFile("id = 12-ab\nport = 50\nlog-level = warn\n");
 
-  fs::path file = dir / "node.ini";
-  std::ofstream(file) << "id = 12-ab\n" << "port = 50\n" << "log-level = warn\n";
+  parse({"--config", file.string()});
 
-  app.parse("node_test --config " + file.string(), true);
-  
-  EXPECT_EQ(conf.node_id, "12-ab");
-  EXPECT_EQ(conf.port, 50);
-  EXPECT_EQ(conf.log_level, "warn");
+  EXPECT_EQ(conf_.node_id, "12-ab");
+  EXPECT_EQ(conf_.port, 50);
+  EXPECT_EQ(conf_.log_level, "warn");
 }
 
-TEST_F(ConfigTest, CLIWinsWithConfFile) {
-  kvstore::setAppArguments(app, conf);
+TEST_F(ConfigTest, CliOverridesConfigFile) {
+  fs::path file = writeConfigFile("port = 1000\n");
 
-  fs::path file = dir / "node.ini";
-  std::ofstream(file) << "port = 1000\n";
+  parse({"--id", "10", "--port", "5000", "--config", file.string()});
 
-  app.parse("node_test --id 10 --port 5000 --config " + file.string(), true);
-  
-  EXPECT_EQ(conf.port, 5000);
+  EXPECT_EQ(conf_.port, 5000);
 }
 
-TEST_F(ConfigTest, ConfFIleWinsWithEnvVar) {
-  kvstore::setAppArguments(app, conf);
-
-  fs::path file = dir / "node.ini";
-  std::ofstream(file) << "log-level = debug\n";
-
+TEST_F(ConfigTest, ConfigFileOverridesEnv) {
+  fs::path file = writeConfigFile("log-level = debug\n");
   setenv("KV_LOG_LEVEL", "warn", 1);
 
-  app.parse("node_test --id 5 --config " + file.string(), true);
-  
-  EXPECT_EQ(conf.log_level, "debug");
-  unsetenv("KV_PORT");
+  parse({"--id", "5", "--config", file.string()});
+
+  EXPECT_EQ(conf_.log_level, "debug");
 }
 
-TEST_F(ConfigTest, UnknownVariableInConfThrowsError) {
-  kvstore::setAppArguments(app, conf);
+TEST_F(ConfigTest, UnknownConfigKeyThrows) {
+  fs::path file = writeConfigFile("iddd = 1\n");
 
-  fs::path file = dir / "node.ini";
-  std::ofstream(file) << "iddd = 1\n";
-
-  ASSERT_THROW({
-  app.parse("node_test --id 10 --config " + file.string(), true);
-  }, CLI::ConfigError);
+  EXPECT_THROW(parse({"--id", "10", "--config", file.string()}),
+               CLI::ConfigError);
 }
 
-TEST_F(ConfigTest, ConfigFileCorrectlyParsed) {
-  kvstore::setAppArguments(app, conf);
-
-  ASSERT_THROW({
-  app.parse("node_test --id 10 --config non_existent.file", true);
-  }, CLI::FileError);
+TEST_F(ConfigTest, MissingConfigFileThrows) {
+  EXPECT_THROW(parse({"--id", "10", "--config", "missing.ini"}),
+               CLI::FileError);
 }
 
-TEST_F(ConfigTest, NoConfigDoesNotThrowError) {
-  kvstore::setAppArguments(app, conf);
-  
-  ASSERT_NO_THROW({
-    app.parse("node_test --id 10", true);
-  });
+TEST_F(ConfigTest, DefaultConfigFileIsLoaded) {
+  writeConfigFile("port = 4000\n", "node.ini");
+
+  parse({"--id", "10"});
+
+  EXPECT_EQ(conf_.port, 4000);
 }
 
-TEST_F(ConfigTest, CorrectExitCodes) {
-  kvstore::setAppArguments(app, conf);
+TEST_F(ConfigTest, MissingDefaultConfigIsIgnored) {
+  EXPECT_NO_THROW(parse({"--id", "10"}));
 
-  auto args = stringsToCliArgs({"node_test", "--id", "1"});
-  kvstore::ExitCodes error_code = kvstore::parseArgs(app, args.first, args.second);
-  
-  EXPECT_EQ(error_code, kvstore::ExitCodes::kSuccess);
+  EXPECT_EQ(conf_.port, kvstore::kDefaultPort);
 }
+
+class ParseArgsTest : public ConfigTest,
+                      public ::testing::WithParamInterface<ExitCodeCase> {};
+
+TEST_P(ParseArgsTest, MapsErrorToExitCode) {
+  kvstore::setAppArguments(app_, conf_);
+  auto [argc, argv] = toArgv(GetParam().args);
+
+  EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), GetParam().expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    ParseArgs, ParseArgsTest,
+    ::testing::Values(
+        ExitCodeCase{"Help", {"--help"}, ExitCodes::kHelpCall},
+        ExitCodeCase{"MissingId", {"--port", "123"}, ExitCodes::kBadArg},
+        ExitCodeCase{"PortOutOfRange",
+                     {"--id", "5", "--port", "1500100900"},
+                     ExitCodes::kBadArg},
+        ExitCodeCase{"MissingConfigFile",
+                     {"--id", "15", "--config", "missing.ini"},
+                     ExitCodes::kBadConfig},
+        ExitCodeCase{"InvalidIdStillParses", {"--id", "abc"},
+                     ExitCodes::kSuccess},
+        ExitCodeCase{"ValidArgs", {"--id", "12"}, ExitCodes::kSuccess}),
+    caseName<ExitCodeCase>);
+
+TEST_F(ConfigTest, InitConfigRejectsInvalidId) {
+  fs::path file = writeConfigFile("id = abc\n");
+  auto [argc, argv] = toArgv({"--config", file.string()});
+
+  kvstore::setAppArguments(app_, conf_);
+  EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), ExitCodes::kSuccess);
+
+  kvstore::Config conf;
+  EXPECT_EQ(kvstore::initConfig(conf, argc, argv), ExitCodes::kBadConfig);
+}
+
+TEST_F(ConfigTest, InitConfigReturnsSuccessForHelp) {
+  auto [argc, argv] = toArgv({"--help"});
+
+  kvstore::setAppArguments(app_, conf_);
+  EXPECT_EQ(kvstore::parseArgs(app_, argc, argv), ExitCodes::kHelpCall);
+
+  kvstore::Config conf;
+  EXPECT_EQ(kvstore::initConfig(conf, argc, argv), ExitCodes::kSuccess);
+}
+
+TEST_F(ConfigTest, InitConfigReturnsBadConfigForUnknownKey) {
+  fs::path file = writeConfigFile("idxd = xabc\n");
+  auto [argc, argv] = toArgv({"--config", file.string()});
+
+  EXPECT_EQ(kvstore::initConfig(conf_, argc, argv), ExitCodes::kBadConfig);
+}
+
+using ConfigDeathTest = ConfigTest;
+
+TEST_F(ConfigDeathTest, ValidArgsExitWithSuccess) {
+  EXPECT_EXIT(exitLikeMain({"--id", "12"}), ::testing::ExitedWithCode(0),
+              "");
+}
+
+TEST_F(ConfigDeathTest, HelpExitsWithSuccess) {
+  EXPECT_EXIT(exitLikeMain({"--help"}), ::testing::ExitedWithCode(0), "");
+}
+
+TEST_F(ConfigDeathTest, MissingIdExitsWithBadArg) {
+  EXPECT_EXIT(exitLikeMain({}), ::testing::ExitedWithCode(64),
+              "--id is required");
+}
+
+TEST_F(ConfigDeathTest, PortOutOfRangeExitsWithBadArg) {
+  EXPECT_EXIT(exitLikeMain({"--id", "1", "--port", "0"}),
+              ::testing::ExitedWithCode(64), "not in range");
+}
+
+TEST_F(ConfigDeathTest, MissingConfigFileExitsWithBadConfig) {
+  EXPECT_EXIT(exitLikeMain({"--id", "1", "--config", "missing.ini"}),
+              ::testing::ExitedWithCode(78), "missing.ini was not readable");
+}
+
+TEST_F(ConfigDeathTest, InvalidIdExitsWithBadConfig) {
+  EXPECT_EXIT(exitLikeMain({"--id", "abc"}), ::testing::ExitedWithCode(78),
+              "Node id: abc not valid");
+}
+
+}  // namespace
